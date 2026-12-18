@@ -1,0 +1,168 @@
+﻿require("tsx/cjs");
+
+const request = require("supertest");
+const fs = require("fs");
+const app = require("../dist/server").default;
+
+const postTool = (tool, body) =>
+  request(app).post(`/tools/${tool}`).send(body);
+
+beforeEach(async () => {
+  await request(app).post("/reset");
+});
+
+describe("Alcovia Tools API", () => {
+  test("GET /tools returns all eight tools", async () => {
+    const res = await request(app).get("/tools");
+
+    expect(res.status).toBe(200);
+    expect(res.body.tools).toHaveLength(8);
+  });
+
+  test("parent can list their authorized students", async () => {
+    const res = await postTool("list_students", {
+      caller_id: "P007",
+      role: "parent",
+      args: {}
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.students.length).toBeGreaterThan(0);
+    expect(res.body.data.students.every(s => s.student_id === "ST008")).toBe(true);
+  });
+
+  test("parent cannot access another student's roadmap", async () => {
+    const res = await postTool("get_roadmap", {
+      caller_id: "P007",
+      role: "parent",
+      args: { student_id: "ST009" }
+    });
+
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe("forbidden");
+  });
+
+  test("authorized parent can list sessions", async () => {
+    const res = await postTool("list_sessions", {
+      caller_id: "P007",
+      role: "parent",
+      args: { student_id: "ST008", status: "upcoming" }
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.sessions.length).toBeGreaterThan(0);
+    expect(res.body.data.sessions[0]).not.toHaveProperty("internal_note");
+  });
+
+  test("authorized parent can retrieve progress", async () => {
+    const res = await postTool("get_progress", {
+      caller_id: "P007",
+      role: "parent",
+      args: { student_id: "ST008" }
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.entries.length).toBeGreaterThan(0);
+  });
+
+  test("feedback is recorded in the action log", async () => {
+    const res = await postTool("log_feedback", {
+      caller_id: "P007",
+      role: "parent",
+      args: {
+        student_id: "ST008",
+        text: "The student enjoys the sessions."
+      }
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.feedback.feedback_id).toBe("FB-0001");
+
+    const log = fs.readFileSync("actions_log.jsonl", "utf8");
+    expect(log).toContain('"action":"log_feedback"');
+  });
+
+  test("coach escalation creates a task", async () => {
+    const res = await postTool("escalate_to_coach", {
+      caller_id: "P007",
+      role: "parent",
+      args: {
+        student_id: "ST008",
+        reason: "Progress concern",
+        summary: "Additional support is needed."
+      }
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.task.task_id).toBe("T-0001");
+  });
+
+  test("rescheduling persists the updated session", async () => {
+    const res = await postTool("reschedule_session", {
+      caller_id: "P014",
+      role: "parent",
+      args: {
+        session_id: "S005",
+        new_datetime: "2026-12-28T17:30:00+05:30"
+      }
+    });
+
+    expect(res.status).toBe(200);
+
+    const saved = JSON.parse(
+      fs.readFileSync("runtime/sessions.json", "utf8")
+    );
+
+    const session = saved.find(s => s.session_id === "S005");
+
+    expect(session.start).toBe("2026-12-28T17:30:00+05:30");
+  });
+
+  test("duplicate session IDs require clarification", async () => {
+    const res = await postTool("reschedule_session", {
+      caller_id: "C01",
+      role: "coach",
+      args: {
+        session_id: "S057",
+        new_datetime: "2026-12-27T17:30:00+05:30"
+      }
+    });
+
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe("needs_clarification");
+  });
+
+  test("invalid arguments are rejected", async () => {
+    const res = await postTool("get_roadmap", {
+      caller_id: "P007",
+      role: "parent",
+      args: {}
+    });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe("invalid_request");
+  });
+
+  test("unknown parent cannot search FAQs", async () => {
+    const res = await postTool("search_faqs", {
+      caller_id: "P999",
+      role: "parent",
+      args: { query: "sessions" }
+    });
+
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe("forbidden");
+  });
+
+  test("unknown coach cannot list students", async () => {
+    const res = await postTool("list_students", {
+      caller_id: "C999",
+      role: "coach",
+      args: {}
+    });
+
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe("forbidden");
+  });
+});
+
