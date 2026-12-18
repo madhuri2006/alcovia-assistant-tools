@@ -1,4 +1,4 @@
-﻿# Alcovia – The Tools Behind the Assistant
+# Alcovia – The Tools Behind the Assistant
 
 A TypeScript and Express API exposing eight tools for an AI assistant serving students, parents, and coaches.
 
@@ -37,8 +37,11 @@ The eight tools support student listing, roadmap retrieval, session listing, pro
 - **Date formats:** Progress logs contain ISO and `DD/MM/YYYY` dates; both are normalized.
 - **FAQ versions:** Superseded FAQs F002 and F003 are explicitly excluded in favor of newer entries.
 - **Reference time:** Time-dependent operations use `meta.json`, not the system clock.
-- **Normalization:** Student IDs and names are normalized for casing and whitespace.
+- **Normalization:** Student IDs are normalized for casing and whitespace.
 - **Ambiguity:** Missing student identifiers requiring a choice return `needs_clarification`.
+- **Session timestamps:** S007 and S008 use UTC timestamps and are handled as date-time instants.
+- **Cancelled sessions:** Cancelled session S009 is excluded from upcoming sessions.
+- **Past sessions:** S006 has a stale `scheduled` status but is treated as past using the reference time.
 
 ## Authorization and Actions
 
