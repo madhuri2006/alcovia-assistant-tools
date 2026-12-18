@@ -184,15 +184,22 @@ export function getProgress(
     parseProgressDate(String(a.date)).getTime() -
     parseProgressDate(String(b.date)).getTime()
 )
-    .map(({ log_id, student_id, date, text }) => ({
-      log_id,
-      student_id,
-      date,
-      text
-    }));
+  .map(({ log_id, student_id, date, text }) => {
+  const parsedDate = parseProgressDate(String(date));
+
+  return {
+    log_id,
+    student_id,
+    date: Number.isNaN(parsedDate.getTime())
+      ? date
+      : parsedDate.toISOString().slice(0, 10),
+    text
+  };
+});
 
   return { entries };
 }
+
 
 
 export function searchFaqs(
@@ -202,47 +209,99 @@ export function searchFaqs(
   const stopWords = new Set([
     "a", "an", "the", "is", "are", "do", "does",
     "how", "what", "when", "where", "why", "can",
-    "i", "we", "my", "our", "to", "for", "of",
-    "in", "on", "and", "or", "me"
+    "i", "we", "my", "our", "your", "you", "to",
+    "for", "of", "in", "on", "and", "or", "me",
+    "if", "child", "please", "could", "would"
   ]);
 
-  const words = args.query
-    .toLowerCase()
-    .split(/\W+/)
-    .filter((word) => word.length > 1 && !stopWords.has(word));
+  const normalizeWord = (value: string): string => {
+    let word = value.toLowerCase();
+
+    if (word === "moving" || word === "move") {
+      return "reschedul";
+    }
+
+    if (word.endsWith("ies") && word.length > 4) {
+      word = word.slice(0, -3) + "y";
+    } else if (
+      (word.endsWith("ing") || word.endsWith("ed")) &&
+      word.length > 5
+    ) {
+      word = word.slice(0, -3);
+    } else if (
+      (word.endsWith("es") || word.endsWith("s")) &&
+      word.length > 4
+    ) {
+      word = word.slice(0, word.endsWith("es") ? -2 : -1);
+    }
+
+    if (word.endsWith("e") && word.length > 4) {
+      word = word.slice(0, -1);
+    }
+
+    return word;
+  };
+
+  const tokenize = (value: string): string[] =>
+    value
+      .toLowerCase()
+      .split(/\W+/)
+      .filter((word) => word.length > 1)
+      .map(normalizeWord);
+
+  const words = [
+    ...new Set(
+      tokenize(args.query).filter((word) => !stopWords.has(word))
+    )
+  ];
 
   if (words.length === 0) {
     throw new AppError("not_found", "No matching FAQ was found.");
   }
 
   const results = faqs
-    // Exclude superseded FAQs
     .filter((faq) => !["F002", "F003"].includes(String(faq.faq_id)))
     .filter((faq) => {
       const audience = String(faq.audience ?? "all").toLowerCase();
+
+      if (audience === "internal") {
+        return caller.role === "coach";
+      }
+
       return audience === "all" || audience === caller.role;
     })
     .map((faq) => {
-      const question = String(faq.question ?? "").toLowerCase();
-      const answer = String(faq.answer ?? "").toLowerCase();
-      const content = `${question} ${answer}`;
+      const questionWords = new Set(tokenize(String(faq.question ?? "")));
+      const answerWords = new Set(tokenize(String(faq.answer ?? "")));
 
-      // Every meaningful query word must match
-      const matchesAllWords = words.every((word) =>
-        content.includes(word)
+      const matchedWords = words.filter(
+        (word) => questionWords.has(word) || answerWords.has(word)
       );
 
       const score = words.reduce(
         (total, word) =>
-          total + (question.includes(word) ? 2 : answer.includes(word) ? 1 : 0),
+          total +
+          (questionWords.has(word)
+            ? 2
+            : answerWords.has(word)
+              ? 1
+              : 0),
         0
       );
 
-      return { faq, score, matchesAllWords };
+      return {
+        faq,
+        score,
+        matchedCount: matchedWords.length
+      };
     })
-    .filter((item) => item.matchesAllWords)
+    .filter(
+      (item) =>
+        item.matchedCount >= Math.ceil(words.length * 0.6)
+    )
     .sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
+
       return String(b.faq.updated_at).localeCompare(
         String(a.faq.updated_at)
       );
@@ -260,4 +319,3 @@ export function searchFaqs(
 
   return { results };
 }
-

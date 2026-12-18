@@ -178,30 +178,34 @@ describe("Alcovia Tools API", () => {
     ).toBe(false);
   });
 
-  test("DD/MM/YYYY progress entries are returned in date-range queries", async () => {
-    const cases = [
-      { caller_id: "C01", student_id: "ST002", log_id: "L006", date: "2026-12-17" },
-      { caller_id: "C02", student_id: "ST006", log_id: "L023", date: "2026-12-07" },
-      { caller_id: "C02", student_id: "ST011", log_id: "L042", date: "2026-11-09" }
-    ];
+  test("progress dates are returned in ISO format", async () => {
+  const cases = [
+    { caller_id: "C01", student_id: "ST002", log_id: "L006", date: "2026-12-17" },
+    { caller_id: "C02", student_id: "ST006", log_id: "L023", date: "2026-12-07" },
+    { caller_id: "C02", student_id: "ST011", log_id: "L042", date: "2026-11-09" }
+  ];
 
-    for (const item of cases) {
-      const res = await postTool("get_progress", {
-        caller_id: item.caller_id,
-        role: "coach",
-        args: {
-          student_id: item.student_id,
-          from: item.date,
-          to: item.date
-        }
-      });
+  for (const item of cases) {
+    const res = await postTool("get_progress", {
+      caller_id: item.caller_id,
+      role: "coach",
+      args: {
+        student_id: item.student_id,
+        from: item.date,
+        to: item.date
+      }
+    });
 
-      expect(res.status).toBe(200);
-      expect(
-        res.body.data.entries.some(e => e.log_id === item.log_id)
-      ).toBe(true);
-    }
-  });
+    expect(res.status).toBe(200);
+
+    const entry = res.body.data.entries.find(
+      e => e.log_id === item.log_id
+    );
+
+    expect(entry).toBeDefined();
+    expect(entry.date).toBe(item.date);
+  }
+});
 
   test("unrelated FAQ queries return no results", async () => {
     const res = await postTool("search_faqs", {
@@ -257,6 +261,62 @@ describe("Alcovia Tools API", () => {
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe("invalid_request");
   });
+
+  test.each([
+    "can I move my session",
+    "how do I rescheduling a session",
+    "if my child misses a session",
+    "can my child change mentor"
+  ])("FAQ search handles natural-language query: %s", async (query) => {
+    const res = await postTool("search_faqs", {
+      caller_id: "C01",
+      role: "coach",
+      args: { query }
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.results.length).toBeGreaterThan(0);
+  });
+
+  test("FAQ search does not match Goa as a substring of goals", async () => {
+    const res = await postTool("search_faqs", {
+      caller_id: "C01",
+      role: "coach",
+      args: { query: "goa" }
+    });
+
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe("not_found");
+  });
+
+  
+
+  test("coaches can access internal FAQs", async () => {
+    const res = await postTool("search_faqs", {
+      caller_id: "C01",
+      role: "coach",
+      args: { query: "retention discount" }
+    });
+
+    expect(res.status).toBe(200);
+
+    const ids = res.body.data.results.map(f => f.faq_id);
+
+    expect(
+      ids.some(id => ["F020", "F021"].includes(id))
+    ).toBe(true);
+  });
+
+  test("parents cannot access internal FAQs", async () => {
+    const res = await postTool("search_faqs", {
+      caller_id: "P007",
+      role: "parent",
+      args: { query: "retention discount" }
+    });
+
+    expect(res.status).toBe(404);
+  });
+
 
 });
 

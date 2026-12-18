@@ -95,48 +95,48 @@ export function rescheduleSession(
     );
   }
 
-  
-if (newStart <= now) {
-  throw new AppError(
-    "invalid_request",
-    "The new session time must be in the future."
-  );
-}
 
-if (isWinterBreak(newStart)) {
-  throw new AppError(
-    "invalid_request",
-    "Sessions cannot be scheduled during the winter break (30 December to 3 January)."
-  );
-}
-
-const newEnd =
-  newStart + Number(session.duration_min) * 60 * 1000;
-
-const hasConflict = sessions.some((other) => {
-  if (
-    other.session_id === session.session_id ||
-    other.mentor_id !== session.mentor_id ||
-    other.status !== "scheduled"
-  ) {
-    return false;
+  if (newStart <= now) {
+    throw new AppError(
+      "invalid_request",
+      "The new session time must be in the future."
+    );
   }
 
-  const otherStart = new Date(other.start).getTime();
-  const otherEnd =
-    otherStart + Number(other.duration_min) * 60 * 1000;
+  if (isWinterBreak(newStart)) {
+    throw new AppError(
+      "invalid_request",
+      "Sessions cannot be scheduled during the winter break (30 December to 3 January)."
+    );
+  }
 
-  return newStart < otherEnd && otherStart < newEnd;
-});
+  const newEnd =
+    newStart + Number(session.duration_min) * 60 * 1000;
 
-if (hasConflict) {
-  throw new AppError(
-    "invalid_request",
-    "The mentor already has another session scheduled during this time."
-  );
-}
+  const hasConflict = sessions.some((other) => {
+    if (
+      other.session_id === session.session_id ||
+      other.mentor_id !== session.mentor_id ||
+      other.status !== "scheduled"
+    ) {
+      return false;
+    }
 
-// EXISTING MONTHLY LIMIT CHECK CONTINUES HERE
+    const otherStart = new Date(other.start).getTime();
+    const otherEnd =
+      otherStart + Number(other.duration_min) * 60 * 1000;
+
+    return newStart < otherEnd && otherStart < newEnd;
+  });
+
+  if (hasConflict) {
+    throw new AppError(
+      "invalid_request",
+      "The mentor already has another session scheduled during this time."
+    );
+  }
+
+
 
   const month = meta.now.slice(0, 7);
 
