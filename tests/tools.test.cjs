@@ -131,6 +131,19 @@ describe("Alcovia Tools API", () => {
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe("needs_clarification");
   });
+  test("list_sessions removes identical duplicate records", async () => {
+    const res = await postTool("list_sessions", {
+      caller_id: "C01",
+      role: "coach",
+      args: { student_id: "ST012" }
+    });
+
+    expect(res.status).toBe(200);
+
+    const ids = res.body.data.sessions.map(s => s.session_id);
+
+    expect(ids.filter(id => id === "S057")).toHaveLength(1);
+  });
 
   test("invalid arguments are rejected", async () => {
     const res = await postTool("get_roadmap", {
@@ -276,6 +289,19 @@ describe("Alcovia Tools API", () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data.results.length).toBeGreaterThan(0);
+  });
+
+  test("FAQ search matches pause programme query", async () => {
+    const res = await postTool("search_faqs", {
+      caller_id: "C01",
+      role: "coach",
+      args: { query: "how do I pause the programme" }
+    });
+
+    expect(res.status).toBe(200);
+
+    const ids = res.body.data.results.map(f => f.faq_id);
+    expect(ids).toContain("F011");
   });
 
   test("FAQ search does not match Goa as a substring of goals", async () => {

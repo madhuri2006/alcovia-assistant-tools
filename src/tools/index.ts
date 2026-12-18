@@ -105,6 +105,11 @@ export function listSessions(
 
   return !upcoming;
 })
+    .filter((session, index, list) =>
+      list.findIndex(
+        (item) => JSON.stringify(item) === JSON.stringify(session)
+      ) === index
+    )
     .sort(
       (a, b) =>
         new Date(a.start).getTime() - new Date(b.start).getTime()
@@ -221,13 +226,12 @@ export function searchFaqs(
       return "reschedul";
     }
 
-    if (word.endsWith("ies") && word.length > 4) {
-      word = word.slice(0, -3) + "y";
-    } else if (
-      (word.endsWith("ing") || word.endsWith("ed")) &&
-      word.length > 5
-    ) {
+      if (word.endsWith("ing") && word.length > 5) {
       word = word.slice(0, -3);
+    } else if (word.endsWith("ed") && word.length > 4) {
+      word = word.slice(0, -2);
+    } else if (word.endsWith("ies") && word.length > 4) {
+      word = word.slice(0, -3) + "y";
     } else if (
       (word.endsWith("es") || word.endsWith("s")) &&
       word.length > 4
@@ -299,6 +303,7 @@ export function searchFaqs(
       (item) =>
         item.matchedCount >= Math.ceil(words.length * 0.6)
     )
+    
     .sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
 
