@@ -113,11 +113,18 @@ export function rescheduleSession(
   const newEnd =
     newStart + Number(session.duration_min) * 60 * 1000;
 
-  const hasConflict = sessions.some((other) => {
+    const hasConflict = sessions.some((other) => {
     if (
       other.session_id === session.session_id ||
-      other.mentor_id !== session.mentor_id ||
       other.status !== "scheduled"
+    ) {
+      return false;
+    }
+
+    // Check whether the mentor or student has another session.
+    if (
+      other.mentor_id !== session.mentor_id &&
+      other.student_id.toUpperCase() !== session.student_id.toUpperCase()
     ) {
       return false;
     }
@@ -132,7 +139,7 @@ export function rescheduleSession(
   if (hasConflict) {
     throw new AppError(
       "invalid_request",
-      "The mentor already has another session scheduled during this time."
+      "The student or mentor already has another session scheduled during this time."
     );
   }
 

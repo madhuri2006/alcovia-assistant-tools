@@ -23,7 +23,7 @@ describe("Alcovia Tools API", () => {
     const res = await postTool("list_students", {
       caller_id: "P007",
       role: "parent",
-      args: {}
+      args: { student_id: "" }
     });
 
     expect(res.status).toBe(200);
@@ -149,7 +149,7 @@ describe("Alcovia Tools API", () => {
     const res = await postTool("get_roadmap", {
       caller_id: "P007",
       role: "parent",
-      args: {}
+      args: { student_id: "" }
     });
 
     expect(res.status).toBe(400);
@@ -171,7 +171,7 @@ describe("Alcovia Tools API", () => {
     const res = await postTool("list_students", {
       caller_id: "C999",
       role: "coach",
-      args: {}
+      args: { student_id: "" }
     });
 
     expect(res.status).toBe(403);
@@ -343,6 +343,43 @@ describe("Alcovia Tools API", () => {
     expect(res.status).toBe(404);
   });
 
+  test("reschedule_session prevents overlapping sessions for the same student", async () => {
+  const res = await postTool("reschedule_session", {
+    caller_id: "P004",
+    role: "parent",
+    args: {
+      session_id: "S003",
+      new_datetime: "2026-12-24T17:00:00+05:30"
+    }
+  });
+
+  expect(res.status).toBe(400);
+  expect(res.body.ok).toBe(false);
+  expect(res.body.error.message).toMatch(/student or mentor/i);
+});
+
+test("parent can access student using lowercase student ID", async () => {
+  const res = await postTool("get_roadmap", {
+    caller_id: "P001",
+    role: "parent",
+    args: { student_id: "st001" }
+  });
+
+  expect(res.status).toBe(200);
+  expect(res.body.ok).toBe(true);
+});
+test("parent with multiple children gets clarification when student ID is omitted", async () => {
+  const res = await postTool("get_roadmap", {
+    caller_id: "P004",
+    role: "parent",
+    args: {}
+  });
+
+  expect(res.status).toBe(409);
+  expect(res.body.error.code).toBe("needs_clarification");
+  expect(res.body.error.message).toContain("ST005");
+  expect(res.body.error.message).toContain("ST006");
+});
 
 });
 

@@ -8,28 +8,65 @@ import {
   meta
 } from "../utils/dataStore";
 import { AppError } from "../utils/errors";
-import { assertStudentAccess, Caller } from "../middleware/authorization";
-
+import {
+  assertStudentAccess,
+  getAccessibleStudentIds,
+  Caller
+} from "../middleware/authorization";
 export const toolSchemas = {
   list_students: z.object({
     name: z.string().optional()
   }),
   get_roadmap: z.object({
-    student_id: z.string().min(1)
-  }),
-  list_sessions: z.object({
-    student_id: z.string().min(1),
-    status: z.enum(["upcoming", "past"]).optional()
-  }),
-  get_progress: z.object({
-    student_id: z.string().min(1),
-    from: z.string().optional(),
-    to: z.string().optional()
-  }),
+  student_id: z.string().min(1).optional()
+}),
+list_sessions: z.object({
+  student_id: z.string().min(1).optional(),
+  status: z.enum(["upcoming", "past"]).optional()
+}),
+get_progress: z.object({
+  student_id: z.string().min(1).optional(),
+  from: z.string().optional(),
+  to: z.string().optional()
+}),
   search_faqs: z.object({
     query: z.string().min(1)
   })
 };
+function resolveStudentId(
+  caller: Caller,
+  studentId?: string
+): string {
+  if (studentId) {
+    assertStudentAccess(caller, studentId);
+
+    const student = students.find(
+      (item) =>
+        item.student_id.toUpperCase() === studentId.trim().toUpperCase()
+    );
+
+    return student!.student_id;
+  }
+
+  const allowedIds = getAccessibleStudentIds(caller);
+
+  if (allowedIds.length === 0) {
+    throw new AppError("forbidden", "No accessible students found.");
+  }
+
+  if (allowedIds.length > 1) {
+    const names = students
+      .filter((s) => allowedIds.includes(s.student_id))
+      .map((s) => `${s.name.trim()} (${s.student_id})`);
+
+    throw new AppError(
+      "needs_clarification",
+      `Please specify which student: ${names.join(", ")}.`
+    );
+  }
+
+  return allowedIds[0];
+}
 
 export function listStudents(
   caller: Caller,
@@ -65,11 +102,11 @@ export function getRoadmap(
   caller: Caller,
   args: z.infer<typeof toolSchemas.get_roadmap>
 ) {
-  assertStudentAccess(caller, args.student_id);
+  const studentId = resolveStudentId(caller, args.student_id);
 
   const roadmap = roadmaps.find(
     (item) =>
-      String(item.student_id).toUpperCase() === args.student_id.toUpperCase()
+      String(item.student_id).toUpperCase() === studentId.toUpperCase()
   );
 
   if (!roadmap) {
@@ -83,28 +120,27 @@ export function listSessions(
   caller: Caller,
   args: z.infer<typeof toolSchemas.list_sessions>
 ) {
-  assertStudentAccess(caller, args.student_id);
-
+  const studentId = resolveStudentId(caller, args.student_id);
   const now = new Date(meta.now).getTime();
 
   const result = sessions
     .filter(
       (session) =>
-        session.student_id.toUpperCase() === args.student_id.toUpperCase()
+        session.student_id.toUpperCase() === studentId.toUpperCase()
     )
     .filter((session) => {
-  if (!args.status) return true;
+      if (!args.status) return true;
 
-  const upcoming = new Date(session.start).getTime() >= now;
-  const isCancelled =
-    String(session.status).toLowerCase() === "cancelled";
+      const upcoming = new Date(session.start).getTime() >= now;
+      const isCancelled =
+        String(session.status).toLowerCase() === "cancelled";
 
-  if (args.status === "upcoming") {
-    return upcoming && !isCancelled;
-  }
+      if (args.status === "upcoming") {
+        return upcoming && !isCancelled;
+      }
 
-  return !upcoming;
-})
+      return !upcoming;
+    })
     .filter((session, index, list) =>
       list.findIndex(
         (item) => JSON.stringify(item) === JSON.stringify(session)
@@ -126,8 +162,7 @@ export function listSessions(
     }));
 
   return { sessions: result };
-}
-function parseProgressDate(value: string): Date {
+}function parseProgressDate(value: string): Date {
   const date = value.trim();
 
   // Handle DD/MM/YYYY format
@@ -159,7 +194,7 @@ export function getProgress(
   caller: Caller,
   args: z.infer<typeof toolSchemas.get_progress>
 ) {
-  assertStudentAccess(caller, args.student_id);
+  const studentId = resolveStudentId(caller, args.student_id);
 
   const from = args.from ? new Date(args.from) : null;
   const to = args.to ? new Date(args.to) : null;
@@ -178,29 +213,29 @@ export function getProgress(
   const entries = progressLogs
     .filter(
       (log) =>
-        String(log.student_id).toUpperCase() === args.student_id.toUpperCase()
+        String(log.student_id).toUpperCase() === studentId.toUpperCase()
     )
     .filter((log) => {
       const date = parseProgressDate(String(log.date));
       return (!from || date >= from) && (!to || date <= to);
     })
     .sort(
-  (a, b) =>
-    parseProgressDate(String(a.date)).getTime() -
-    parseProgressDate(String(b.date)).getTime()
-)
-  .map(({ log_id, student_id, date, text }) => {
-  const parsedDate = parseProgressDate(String(date));
+      (a, b) =>
+        parseProgressDate(String(a.date)).getTime() -
+        parseProgressDate(String(b.date)).getTime()
+    )
+    .map(({ log_id, student_id, date, text }) => {
+      const parsedDate = parseProgressDate(String(date));
 
-  return {
-    log_id,
-    student_id,
-    date: Number.isNaN(parsedDate.getTime())
-      ? date
-      : parsedDate.toISOString().slice(0, 10),
-    text
-  };
-});
+      return {
+        log_id,
+        student_id,
+        date: Number.isNaN(parsedDate.getTime())
+          ? date
+          : parsedDate.toISOString().slice(0, 10),
+        text
+      };
+    });
 
   return { entries };
 }

@@ -64,17 +64,21 @@ export function assertStudentAccess(
   caller: Caller,
   studentId: string
 ): void {
+  const normalizedId = studentId.trim().toUpperCase();
+
   const student = students.find(
-    (item) => item.student_id === studentId
+    (item) => item.student_id.toUpperCase() === normalizedId
   );
 
   if (!student) {
     throw new AppError("not_found", "Student not found.");
   }
 
-  const allowedIds = getAccessibleStudentIds(caller);
+  const allowedIds = getAccessibleStudentIds(caller).map(
+    (id) => id.toUpperCase()
+  );
 
-  if (!allowedIds.includes(studentId)) {
+  if (!allowedIds.includes(normalizedId)) {
     throw new AppError(
       "forbidden",
       "You are not authorized to access this student."
