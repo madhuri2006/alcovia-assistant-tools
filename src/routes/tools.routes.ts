@@ -115,8 +115,16 @@ router.post("/tools/:toolName", (req: Request, res: Response) => {
     const parsedArgs = tool.schema.safeParse(parsedRequest.data.args);
 
     if (!parsedArgs.success) {
-      throw new AppError("invalid_request", "Invalid tool arguments.");
-    }
+  const issue = parsedArgs.error.issues[0];
+
+  const field = issue.path.length
+    ? `${issue.path.join(".")}: `
+    : "";
+
+  const message = `${field}${issue.message}`;
+
+  throw new AppError("invalid_request", message);
+}
 
     const caller: Caller = {
       caller_id: parsedRequest.data.caller_id,
