@@ -30,7 +30,22 @@ export const actionSchemas = {
 };
 
 const ACTIONS_FILE = path.join(process.cwd(), "actions_log.jsonl");
+function isWinterBreak(timestamp: number): boolean {
+  const timezone = meta.timezone || "Asia/Kolkata";
 
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date(timestamp));
+
+  const month = parts.find((p) => p.type === "month")?.value;
+  const day = parts.find((p) => p.type === "day")?.value;
+
+  const monthDay = `${month}-${day}`;
+
+  return monthDay >= "12-30" || monthDay <= "01-03";
+}
 function readActions(): Record<string, any>[] {
   if (!fs.existsSync(ACTIONS_FILE)) return [];
 
@@ -80,12 +95,48 @@ export function rescheduleSession(
     );
   }
 
-  if (newStart <= now) {
-    throw new AppError(
-      "invalid_request",
-      "The new session time must be in the future."
-    );
+  
+if (newStart <= now) {
+  throw new AppError(
+    "invalid_request",
+    "The new session time must be in the future."
+  );
+}
+
+if (isWinterBreak(newStart)) {
+  throw new AppError(
+    "invalid_request",
+    "Sessions cannot be scheduled during the winter break (30 December to 3 January)."
+  );
+}
+
+const newEnd =
+  newStart + Number(session.duration_min) * 60 * 1000;
+
+const hasConflict = sessions.some((other) => {
+  if (
+    other.session_id === session.session_id ||
+    other.mentor_id !== session.mentor_id ||
+    other.status !== "scheduled"
+  ) {
+    return false;
   }
+
+  const otherStart = new Date(other.start).getTime();
+  const otherEnd =
+    otherStart + Number(other.duration_min) * 60 * 1000;
+
+  return newStart < otherEnd && otherStart < newEnd;
+});
+
+if (hasConflict) {
+  throw new AppError(
+    "invalid_request",
+    "The mentor already has another session scheduled during this time."
+  );
+}
+
+// EXISTING MONTHLY LIMIT CHECK CONTINUES HERE
 
   const month = meta.now.slice(0, 7);
 
