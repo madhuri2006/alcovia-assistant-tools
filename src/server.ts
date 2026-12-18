@@ -12,7 +12,7 @@ app.get("/", (_req, res) => {
 
 const PORT = process.env.PORT || 3000;
 
-if (require.main === module) {
+if (process.env.NODE_ENV !== "test") {
   app.listen(PORT, () => {
     console.log(`Alcovia Tools API running on port ${PORT}`);
   });

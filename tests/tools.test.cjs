@@ -23,7 +23,7 @@ describe("Alcovia Tools API", () => {
     const res = await postTool("list_students", {
       caller_id: "P007",
       role: "parent",
-      args: { student_id: "" }
+      args: {}
     });
 
     expect(res.status).toBe(200);
@@ -96,6 +96,36 @@ describe("Alcovia Tools API", () => {
     expect(res.status).toBe(200);
     expect(res.body.data.task.task_id).toBe("T-0001");
   });
+  test("duplicate coach escalations return the existing task", async () => {
+  const body = {
+    caller_id: "P007",
+    role: "parent",
+    args: {
+      student_id: "ST008",
+      reason: "Progress concern",
+      summary: "Additional support is needed."
+    }
+  };
+
+  const first = await postTool("escalate_to_coach", body);
+  const second = await postTool("escalate_to_coach", body);
+
+  expect(first.status).toBe(200);
+  expect(second.status).toBe(200);
+
+  expect(second.body.data.task.task_id).toBe(
+    first.body.data.task.task_id
+  );
+
+  const log = fs.readFileSync("actions_log.jsonl", "utf8")
+    .trim()
+    .split(/\r?\n/)
+    .map(line => JSON.parse(line));
+
+  expect(
+    log.filter(action => action.action === "escalate_to_coach")
+  ).toHaveLength(1);
+});
 
   test("rescheduling persists the updated session", async () => {
     const res = await postTool("reschedule_session", {
@@ -171,7 +201,7 @@ describe("Alcovia Tools API", () => {
     const res = await postTool("list_students", {
       caller_id: "C999",
       role: "coach",
-      args: { student_id: "" }
+      args: {}
     });
 
     expect(res.status).toBe(403);
@@ -380,6 +410,31 @@ test("parent with multiple children gets clarification when student ID is omitte
   expect(res.body.error.message).toContain("ST005");
   expect(res.body.error.message).toContain("ST006");
 });
+test("feedback stores the canonical student ID", async () => {
+  const res = await postTool("log_feedback", {
+    caller_id: "P001",
+    role: "parent",
+    args: {
+      student_id: "st001",
+      text: "Good progress."
+    }
+  });
 
+  expect(res.status).toBe(200);
+  expect(res.body.data.feedback.student_id).toBe("ST001");
+});
+test("whitespace-only action inputs are rejected", async () => {
+  const res = await postTool("log_feedback", {
+    caller_id: "P007",
+    role: "parent",
+    args: {
+      student_id: "ST008",
+      text: "   "
+    }
+  });
+
+  expect(res.status).toBe(400);
+  expect(res.body.error.code).toBe("invalid_request");
+});
 });
 

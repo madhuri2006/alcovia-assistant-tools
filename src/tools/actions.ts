@@ -13,19 +13,19 @@ import { assertStudentAccess, Caller } from "../middleware/authorization";
 
 export const actionSchemas = {
   reschedule_session: z.object({
-    session_id: z.string().min(1),
+    session_id: z.string().trim().min(1),
     new_datetime: z.string().datetime({ offset: true })
   }),
 
   escalate_to_coach: z.object({
-    student_id: z.string().min(1),
-    reason: z.string().min(1),
-    summary: z.string().min(1)
+    student_id: z.string().trim().min(1),
+    reason: z.string().trim().min(1),
+    summary: z.string().trim().min(1)
   }),
 
   log_feedback: z.object({
-    student_id: z.string().min(1),
-    text: z.string().min(1)
+    student_id: z.string().trim().min(1),
+    text: z.string().trim().min(1)
   })
 };
 
@@ -198,14 +198,39 @@ export function escalateToCoach(
   assertStudentAccess(caller, args.student_id);
 
   const student = students.find(
-    (item) => item.student_id === args.student_id
+    (item) =>
+      item.student_id.toUpperCase() === args.student_id.toUpperCase()
   );
 
   if (!student) {
     throw new AppError("not_found", "Student not found.");
   }
 
+  const reason = args.reason.trim();
+  const summary = args.summary.trim();
+
   const actions = readActions();
+
+  // Return the existing task if the same escalation was already recorded.
+  const existing = actions.find(
+    (action) =>
+      action.action === "escalate_to_coach" &&
+      action.student_id === student.student_id &&
+      action.reason.toLowerCase() === reason.toLowerCase() &&
+      action.summary.toLowerCase() === summary.toLowerCase()
+  );
+
+  if (existing) {
+    return {
+      task: {
+        task_id: existing.task_id,
+        student_id: existing.student_id,
+        coach_id: existing.coach_id,
+        reason: existing.reason
+      }
+    };
+  }
+
   const taskCount = actions.filter(
     (action) => action.action === "escalate_to_coach"
   ).length;
@@ -214,13 +239,13 @@ export function escalateToCoach(
     task_id: `T-${String(taskCount + 1).padStart(4, "0")}`,
     student_id: student.student_id,
     coach_id: student.coach_id,
-    reason: args.reason.trim()
+    reason
   };
 
   logAction({
     action: "escalate_to_coach",
     ...task,
-    summary: args.summary.trim(),
+    summary,
     caller_id: caller.caller_id,
     role: caller.role,
     timestamp: meta.now
@@ -228,7 +253,6 @@ export function escalateToCoach(
 
   return { task };
 }
-
 export function logFeedback(
   caller: Caller,
   args: z.infer<typeof actionSchemas.log_feedback>
@@ -236,13 +260,24 @@ export function logFeedback(
   assertStudentAccess(caller, args.student_id);
 
   const actions = readActions();
+
   const feedbackCount = actions.filter(
     (action) => action.action === "log_feedback"
   ).length;
 
+  const student = students.find(
+    (item) =>
+      item.student_id.toUpperCase() ===
+      args.student_id.trim().toUpperCase()
+  );
+
+  if (!student) {
+    throw new AppError("not_found", "Student not found.");
+  }
+
   const feedback = {
     feedback_id: `FB-${String(feedbackCount + 1).padStart(4, "0")}`,
-    student_id: args.student_id
+    student_id: student.student_id
   };
 
   logAction({
